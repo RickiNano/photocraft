@@ -4,8 +4,8 @@
 //! (`craft::host::ScriptedFiles`), as the Curves gear tests do.
 
 use craft::host::{FileFilter, PickKind, PickRequest, Picked, ScriptedFiles};
-use egui::Vec2;
 use egui::accesskit::Role;
+use egui::{Event, Modifiers, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use photocraft_engine::presets::hue_saturation;
@@ -173,4 +173,30 @@ fn a_bad_preset_file_shows_an_error_and_changes_nothing() {
         assert!(h.state().ui.status.contains("Broken.ahu"), "the report names the file: {}", h.state().ui.status);
         assert_eq!(shown(&h), before, "the dialog keeps its values");
     }
+}
+
+#[test]
+fn reset_drops_a_loaded_preset_hidden_set() {
+    let path = dir("reset").join("Tint.ahu");
+    let bytes = hue_saturation::to_bytes("test", &values()).expect("a preset writes");
+    std::fs::write(&path, &bytes).expect("the test can write");
+    let files = Arc::new(ScriptedFiles::held());
+    let (mut h, _id) = hue_saturation_dialog(files.clone());
+    open_gear(&mut h);
+    pick(&mut h, LOAD);
+    answer(&mut h, &files, Picked::Contents(vec![(path.to_string_lossy().to_string(), bytes)]));
+    assert_eq!(shown(&h), parsed(&values()), "the preset is loaded, its hidden Colorize set included");
+
+    // Alt turns Cancel into Reset.
+    h.event(Event::ModifiersChanged(Modifiers::ALT));
+    h.run_steps(3);
+    let reset = h.get_by_role_and_label(Role::Button, "Reset").rect().center();
+    h.event(Event::PointerMoved(reset));
+    for pressed in [true, false] {
+        h.event(Event::PointerButton { pos: reset, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::ALT });
+        h.run_steps(1);
+    }
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    h.run_steps(3);
+    assert_eq!(shown(&h), photocraft_doc::Adjustment::default_hue_saturation(), "Reset gives a new adjustment's values, with no hidden set");
 }
